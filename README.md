@@ -48,6 +48,11 @@ The API must allow the frontend origin and credentialed browser requests because
 Session expiry is controlled by the backend. The frontend validates restored miner sessions through
 `/api/check_auth` and handles authentication rejections from protected API calls.
 
+Signup at `/signup` and `/broker/signup` requires a Turnstile check and an emailed 8-digit code before creating an account. Resend cooldowns honor the backend's `Retry-After` response; the error shows the wait duration and the button counts down.
+
+`VITE_TURNSTILE_SITE_KEY` defaults to `0x4AAAAAAGQ6E0gmuRPzJDVI`. Docker builds accept
+`--build-arg VITE_TURNSTILE_SITE_KEY=YOUR_SITE_KEY`. 
+
 ## Quality checks
 
 ```bash

@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { HumanCheck, EmailCodeStep, RESEND_WAIT_SECONDS, useCodeRequestWait, type RegistrationCodeRequest } from '@/components/auth/EmailCodeStep';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, Redirect, useLocation } from 'wouter';
@@ -23,9 +25,10 @@ import {
   type SignUpPasswordValues,
 } from '@/auth/schemas';
 import { getUser } from '@/api';
+import { formatWait } from '@/lib/utils';
 
 /**
- * Signup is two steps on one route: account details, then password. Creating the
+ * Signup collects account details and a password, then verifies an emailed code. Creating the
  * account lands on a success screen; the user signs in from there (we don't
  * auto-login, so an account pending approval is handled gracefully).
  */
@@ -33,6 +36,7 @@ export function SignUp() {
   const { session } = useAuth();
   const [details, setDetails] = useState<SignUpDetailsValues | null>(null);
   const [created, setCreated] = useState(false);
+  const [codeRequests, setCodeRequests] = useState<Record<string, RegistrationCodeRequest>>({});
 
   // A signed-in user has no business on the public signup route; the auth guard
   // takes over. Matches SignIn's redirect-on-session pattern.
@@ -46,8 +50,12 @@ export function SignUp() {
   if (details === null) {
     return <DetailsStep onNext={setDetails} />;
   }
+  const emailKey = details.email.trim().toLowerCase();
   return (
-    <PasswordStep details={details} onBack={() => setDetails(null)} onCreated={() => setCreated(true)} />
+    <PasswordStep details={details} onBack={() => setDetails(null)} onCreated={() => setCreated(true)}
+      codeRequest={codeRequests[emailKey]}
+      onCodeRequestChange={(request) => setCodeRequests(previous => ({ ...previous, [emailKey]: request }))}
+    />
   );
 }
 
@@ -149,10 +157,14 @@ function PasswordStep({
   details,
   onBack,
   onCreated,
+  codeRequest,
+  onCodeRequestChange,
 }: {
   details: SignUpDetailsValues;
   onBack: () => void;
   onCreated: () => void;
+  codeRequest?: RegistrationCodeRequest;
+  onCodeRequestChange: (request: RegistrationCodeRequest) => void;
 }) {
   const toast = useToast();
   const [passwordFocused, setPasswordFocused] = useState(false);
@@ -160,6 +172,7 @@ function PasswordStep({
     register,
     handleSubmit,
     watch,
+    setError,
     formState: { errors, isSubmitting, isValid, isValidating },
   } = useForm<SignUpPasswordValues>({
     resolver: zodResolver(createSignUpPasswordSchema(details.email)),
@@ -174,38 +187,81 @@ function PasswordStep({
   const [serverPwError, setServerPwError] = useState<string | null>(null);
   useEffect(() => setServerPwError(null), [passwordValue]);
 
+  const turnstile = useRef<TurnstileInstance>(null);
+  const requestingCode = useRef(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [pending, setPending] = useState<SignUpPasswordValues | null>(null);
+  const codeSent = codeRequest?.sent ?? false;
+  const resendAvailableAt = codeRequest?.resendAvailableAt ?? 0;
+  const requestWait = useCodeRequestWait(codeSent ? 0 : resendAvailableAt);
+
   const onSubmit = async (values: SignUpPasswordValues) => {
-    // Phase 1: create the account. Only signup failures are handled here, so a
-    // later step (login/navigation) can never be misreported as a create error.
+    if (requestingCode.current) return;
+    if (codeSent) {
+      setPending(values);
+      return;
+    }
+    if (!turnstileToken || Date.now() < resendAvailableAt) return;
+    requestingCode.current = true;
+    const token = turnstileToken;
+    setTurnstileToken('');
+    try {
+      await getUser().requestRegisterCode(details.email, token, false);
+      onCodeRequestChange({ sent: true, resendAvailableAt: Date.now() + RESEND_WAIT_SECONDS * 1000 });
+      setPending(values);
+    } catch (error) {
+      if (error instanceof DmndApiError && error.status === 429) {
+        const retryAfter = error.retryAfter || RESEND_WAIT_SECONDS;
+        onCodeRequestChange({ sent: false, resendAvailableAt: Date.now() + retryAfter * 1000 });
+        toast({ type: 'error', message: `Too many code requests. Please wait ${formatWait(retryAfter)} before trying again.` });
+      } else {
+        toast({ type: 'error', message: authErrorMessage(error, 'Unable to send your code. Please try again.') });
+      }
+      setTurnstileToken('');
+      turnstile.current?.reset();
+    } finally {
+      requestingCode.current = false;
+    }
+  };
+
+  const createAccount = async (code: string) => {
+    if (!pending) return;
     try {
       await getUser().signup({
+        code,
         email: details.email,
-        password: values.password,
+        password: pending.password,
         firstName: details.firstName,
         lastName: details.lastName,
         companyName: details.companyName?.trim() || undefined,
         companyLocation: details.companyLocation?.trim() || undefined,
-        referralCode: values.referralCode?.trim() || undefined,
+        referralCode: pending.referralCode?.trim() || undefined,
       });
-    } catch (e) {
-      const message = e instanceof DmndApiError ? e.message.trim() : '';
-      // Existing email: show the notification and stop (don't silently sign in).
-      // The user signs in via the link instead.
-      if (/already exists/i.test(message)) {
-        toast({ type: 'error', message: 'An account with this email already exists.' });
-        return;
-      }
-      // Server validation (e.g. a weak password) is surfaced through the meter;
-      // anything unrecognised falls back to a generic toast.
-      if (e instanceof DmndApiError && e.code === 'other' && message) setServerPwError(message);
-      else toast({ type: 'error', message: authErrorMessage(e, 'Unable to create account. Please try again.') });
+    } catch (error) {
+      // Errors the code screen can't fix go back to the form that can.
+      const message = error instanceof DmndApiError ? error.message : '';
+      if (/password|entropy/i.test(message)) setServerPwError(message);
+      else if (/referral/i.test(message)) setError('referralCode', { type: 'server', message });
+      else if (/already exists/i.test(message)) toast({ type: 'error', message });
+      else throw error;
+      setPending(null);
+      setTurnstileToken('');
       return;
     }
-    // Phase 2: account created. Show the success screen; the user signs in from
-    // there. We deliberately don't auto-login.
     toast({ type: 'success', message: 'Account created successfully.' });
     onCreated();
   };
+
+  if (pending && codeSent) {
+    return <EmailCodeStep
+      email={details.email}
+      resendAvailableAt={resendAvailableAt}
+      onResendAvailableAtChange={(availableAt) => onCodeRequestChange({ sent: true, resendAvailableAt: availableAt })}
+      onResend={(token) => getUser().requestRegisterCode(details.email, token, false)}
+      onVerify={createAccount}
+      onBack={() => { setPending(null); setTurnstileToken(''); }}
+    />;
+  }
 
   return (
     <AuthLayout onBack={onBack} marketing>
@@ -259,12 +315,15 @@ function PasswordStep({
             placeholder="Enter referral code"
             {...register('referralCode')}
           />
+          {errors.referralCode && <p className="text-xs text-destructive">{errors.referralCode.message}</p>}
         </div>
 
         <div className="h-px w-full bg-border" />
 
-        <AuthSubmit type="submit" loading={isSubmitting} disabled={!isValid || isValidating}>
-          Create account
+        {!codeSent && <HumanCheck ref={turnstile} onToken={setTurnstileToken} />}
+
+        <AuthSubmit type="submit" loading={isSubmitting} disabled={!isValid || isValidating || requestWait > 0 || (!codeSent && !turnstileToken)}>
+          {requestWait > 0 ? `Continue in ${formatWait(requestWait)}` : 'Continue'}
         </AuthSubmit>
       </form>
 

@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { HumanCheck, EmailCodeStep, RESEND_WAIT_SECONDS, useCodeRequestWait, type RegistrationCodeRequest } from '@/components/auth/EmailCodeStep';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, Redirect, useLocation } from 'wouter';
@@ -23,15 +25,17 @@ import {
   type BrokerPasswordValues,
 } from '@/auth/schemas';
 import { getUser } from '@/api';
+import { formatWait } from '@/lib/utils';
 
 /**
- * Broker signup is two steps on one route: details, then password. Creating the
+ * Broker signup collects details and a password, then verifies an emailed code. Creating the
  * account lands on a success screen; the broker signs in from there (no auto-login).
  */
 export function BrokerSignUp() {
   const { session } = useBrokerAuth();
   const [details, setDetails] = useState<BrokerSignUpDetailsValues | null>(null);
   const [created, setCreated] = useState(false);
+  const [codeRequests, setCodeRequests] = useState<Record<string, RegistrationCodeRequest>>({});
 
   if (session) {
     return <Redirect to="/broker" replace />;
@@ -43,8 +47,12 @@ export function BrokerSignUp() {
   if (details === null) {
     return <DetailsStep onNext={setDetails} />;
   }
+  const emailKey = details.email.trim().toLowerCase();
   return (
-    <PasswordStep details={details} onBack={() => setDetails(null)} onCreated={() => setCreated(true)} />
+    <PasswordStep details={details} onBack={() => setDetails(null)} onCreated={() => setCreated(true)}
+      codeRequest={codeRequests[emailKey]}
+      onCodeRequestChange={(request) => setCodeRequests(previous => ({ ...previous, [emailKey]: request }))}
+    />
   );
 }
 
@@ -152,10 +160,14 @@ function PasswordStep({
   details,
   onBack,
   onCreated,
+  codeRequest,
+  onCodeRequestChange,
 }: {
   details: BrokerSignUpDetailsValues;
   onBack: () => void;
   onCreated: () => void;
+  codeRequest?: RegistrationCodeRequest;
+  onCodeRequestChange: (request: RegistrationCodeRequest) => void;
 }) {
   const toast = useToast();
   const [passwordFocused, setPasswordFocused] = useState(false);
@@ -176,29 +188,79 @@ function PasswordStep({
   const [serverPwError, setServerPwError] = useState<string | null>(null);
   useEffect(() => setServerPwError(null), [passwordValue]);
 
+  const turnstile = useRef<TurnstileInstance>(null);
+  const requestingCode = useRef(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [pending, setPending] = useState<BrokerPasswordValues | null>(null);
+  const codeSent = codeRequest?.sent ?? false;
+  const resendAvailableAt = codeRequest?.resendAvailableAt ?? 0;
+  const requestWait = useCodeRequestWait(codeSent ? 0 : resendAvailableAt);
+
   const onSubmit = async (values: BrokerPasswordValues) => {
+    if (requestingCode.current) return;
+    if (codeSent) {
+      setPending(values);
+      return;
+    }
+    if (!turnstileToken || Date.now() < resendAvailableAt) return;
+    requestingCode.current = true;
+    const token = turnstileToken;
+    setTurnstileToken('');
+    try {
+      await getUser().requestRegisterCode(details.email, token, true);
+      onCodeRequestChange({ sent: true, resendAvailableAt: Date.now() + RESEND_WAIT_SECONDS * 1000 });
+      setPending(values);
+    } catch (error) {
+      if (error instanceof DmndApiError && error.status === 429) {
+        const retryAfter = error.retryAfter || RESEND_WAIT_SECONDS;
+        onCodeRequestChange({ sent: false, resendAvailableAt: Date.now() + retryAfter * 1000 });
+        toast({ type: 'error', message: `Too many code requests. Please wait ${formatWait(retryAfter)} before trying again.` });
+      } else {
+        toast({ type: 'error', message: authErrorMessage(error, 'Unable to send your code. Please try again.') });
+      }
+      setTurnstileToken('');
+      turnstile.current?.reset();
+    } finally {
+      requestingCode.current = false;
+    }
+  };
+
+  const createAccount = async (code: string) => {
+    if (!pending) return;
     try {
       await getUser().brokerSignup({
+        code,
         email: details.email,
-        password: values.password,
+        password: pending.password,
         firstName: details.firstName,
         lastName: details.lastName,
         companyName: details.companyName,
         companyLocation: details.companyLocation,
       });
-    } catch (e) {
-      const message = e instanceof DmndApiError ? e.message.trim() : '';
-      if (/already exists/i.test(message)) {
-        toast({ type: 'error', message: 'An account with this email already exists.' });
-        return;
-      }
-      if (e instanceof DmndApiError && e.code === 'other' && message) setServerPwError(message);
-      else toast({ type: 'error', message: authErrorMessage(e, 'Unable to create account. Please try again.') });
+    } catch (error) {
+      // Errors the code screen can't fix go back to the form that can.
+      const message = error instanceof DmndApiError ? error.message : '';
+      if (/password|entropy/i.test(message)) setServerPwError(message);
+      else if (/already exists/i.test(message)) toast({ type: 'error', message });
+      else throw error;
+      setPending(null);
+      setTurnstileToken('');
       return;
     }
     toast({ type: 'success', message: 'Account created successfully.' });
     onCreated();
   };
+
+  if (pending && codeSent) {
+    return <EmailCodeStep
+      email={details.email}
+      resendAvailableAt={resendAvailableAt}
+      onResendAvailableAtChange={(availableAt) => onCodeRequestChange({ sent: true, resendAvailableAt: availableAt })}
+      onResend={(token) => getUser().requestRegisterCode(details.email, token, true)}
+      onVerify={createAccount}
+      onBack={() => { setPending(null); setTurnstileToken(''); }}
+    />;
+  }
 
   return (
     <AuthLayout
@@ -256,8 +318,10 @@ function PasswordStep({
 
         <div className="h-px w-full bg-border" />
 
-        <AuthSubmit type="submit" loading={isSubmitting} disabled={!isValid || isValidating}>
-          Create account
+        {!codeSent && <HumanCheck ref={turnstile} onToken={setTurnstileToken} />}
+
+        <AuthSubmit type="submit" loading={isSubmitting} disabled={!isValid || isValidating || requestWait > 0 || (!codeSent && !turnstileToken)}>
+          {requestWait > 0 ? `Continue in ${formatWait(requestWait)}` : 'Continue'}
         </AuthSubmit>
       </form>
 

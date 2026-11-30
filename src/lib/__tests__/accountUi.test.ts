@@ -25,6 +25,18 @@ import { WatcherLinksTable } from '@/components/watcher-links/WatcherLinksTable'
 import { TableToolbar } from '@/components/ui/TableToolbar';
 import type { WatcherLink } from '@/api/types';
 import { useAccountScope } from '@/hooks/useAccountScope';
+import { SignupStepper } from '@/components/auth/SignupStepper';
+import { formatWait } from '@/lib/utils';
+
+test('signup shows personal info, security and email verification on every step', () => {
+  for (const current of ['details', 'security', 'email'] as const) {
+    const html = renderToStaticMarkup(createElement(SignupStepper, { current }));
+    assert.match(html, /Personal info/);
+    assert.match(html, /Security/);
+    assert.match(html, /Email verification/);
+    assert.equal((html.match(/aria-current="step"/g) ?? []).length, 1);
+  }
+});
 
 function ScopeProbe() {
   const scope = useAccountScope();
@@ -402,4 +414,13 @@ test('refresh notice occupies its own top-bar element outside the account identi
   assert.match(html, /refreshes every 5 min/i);
   const payouts = renderToStaticMarkup(createElement(TopBarView, { refreshIntervalMinutes: 10, refreshSubject: 'Payouts', onMenuClick: () => {} }));
   assert.match(payouts, /refreshes every 10 min/i);
+});
+
+test('resend waits read as the two largest time units', () => {
+  assert.equal(formatWait(45), '45s');
+  assert.equal(formatWait(60), '1m');
+  assert.equal(formatWait(3479), '57m 59s');
+  assert.equal(formatWait(3480), '58m');
+  assert.equal(formatWait(3600), '1h');
+  assert.equal(formatWait(3725), '1h 2m');
 });

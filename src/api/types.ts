@@ -17,6 +17,8 @@ export class DmndApiError extends Error {
      * The HTTP status behind the failure, set whenever the server answered with one.
      */
     public readonly status?: number,
+    /** Seconds until another request is allowed, as reported by the backend. */
+    public readonly retryAfter?: number,
   ) {
     super(message);
     this.name = 'DmndApiError';
@@ -61,6 +63,7 @@ export interface DmndSession {
 }
 
 export interface SignupInput {
+  code: string;
   email: string;
   password: string;
   firstName: string;
@@ -90,6 +93,7 @@ export interface BrokerAccount {
 }
 
 export interface BrokerSignupInput {
+  code: string;
   email: string;
   password: string;
   firstName: string;
@@ -266,6 +270,7 @@ export interface CreateSubaccountInput {
 
 // The browser includes the dashboard session cookie and X-Account-ID on authenticated calls.
 export interface DmndClient {
+  requestRegisterCode(email: string, turnstileToken: string, broker?: boolean, req?: RequestOptions): Promise<void>;
   signup(input: SignupInput, req?: RequestOptions): Promise<void>;
   /**
    * Signs in with email/password and, for an enrolled account, the current
