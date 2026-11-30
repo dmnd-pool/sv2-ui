@@ -26,9 +26,10 @@ test('state-changing authentication requests are never replayed on server failur
     counts.set(path, (counts.get(path) ?? 0) + 1);
     return new Response('{}', { status: 503 });
   } });
-  await assert.rejects(client.signup({ email: 'test@example.invalid', password: 'pw', firstName: 'A', lastName: 'B' }));
+  await assert.rejects(client.requestRegisterCode('test@example.invalid', 'single-use-token'));
+  await assert.rejects(client.signup({ code: '12345678', email: 'test@example.invalid', password: 'pw', firstName: 'A', lastName: 'B' }));
   await assert.rejects(client.brokerLogin('test@example.invalid', 'pw'));
-  await assert.rejects(client.brokerSignup({ email: 'test@example.invalid', password: 'pw', firstName: 'A', lastName: 'B', companyName: '', companyLocation: '' }));
+  await assert.rejects(client.brokerSignup({ code: '12345678', email: 'test@example.invalid', password: 'pw', firstName: 'A', lastName: 'B', companyName: '', companyLocation: '' }));
   await assert.rejects(client.forgotPassword('test@example.invalid'));
   await assert.rejects(client.resetPassword('test@example.invalid', 'code', '123456', 'pw'));
   await assert.rejects(client.logout({ accountId: 'master' }));

@@ -267,7 +267,9 @@ async function request<T>(
         lastError = new DmndApiError(API_ERROR_MESSAGES.server, 'server', response.status);
       } else if (!response.ok) {
         // 4xx with a server message (e.g. weak password) surfaces that message.
-        throw new DmndApiError(serverMessage || 'Something went wrong. Please try again.', 'other', response.status);
+        const seconds = Number(response.headers.get('Retry-After'));
+        const retryAfter = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : undefined;
+        throw new DmndApiError(serverMessage || 'Something went wrong. Please try again.', 'other', response.status, retryAfter);
       } else {
         const text = await response.text();
         return (text ? JSON.parse(text) : undefined) as T;
@@ -360,11 +362,20 @@ export function createUser(options: DmndClientOptions = {}): DmndClient {
   );
 
   return {
+    requestRegisterCode(email, turnstileToken, broker = false, req) {
+      return request<void>({
+        method: 'POST', path: '/api/register_code',
+        body: { email, turnstileToken, broker }, omitAccountId: true,
+        // The human check is single use. Never automatically replay a code request.
+        maxAttempts: 1, timeoutMs: 30_000,
+      }, opts, req);
+    },
     signup(input: SignupInput, req) {
       // The endpoint wants the fields nested under `register` with `language`
       // (the onboarding app sends "En"); a flat body fails Rocket deserialization
       // and 422s.
       const body = {
+        code: input.code,
         register: {
           email: input.email,
           password: input.password,
@@ -376,7 +387,7 @@ export function createUser(options: DmndClientOptions = {}): DmndClient {
           language: 'En',
         },
       };
-      return request<void>({ method: 'POST', path: '/api/users', body }, opts, req);
+      return request<void>({ method: 'POST', path: '/api/users', body, omitAccountId: true }, opts, req);
     },
     login(email, password, totpToken, req) {
       // The endpoint requires `language` (the dashboard hardcodes "En");
@@ -487,6 +498,7 @@ export function createUser(options: DmndClientOptions = {}): DmndClient {
           path: '/api/brokers',
           omitAccountId: true,
           body: {
+            code: input.code,
             email: input.email,
             password: input.password,
             firstName: input.firstName,

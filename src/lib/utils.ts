@@ -117,3 +117,13 @@ export function formatUtcDay(workDay: string): string {
   if (date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) return iso;
   return `${WEEKDAYS[date.getUTCDay()]} ${day} ${MONTHS[month - 1]} ${year}`;
 }
+
+/** Shows a wait as its two largest units, e.g. 45s, 57m 59s, 1h 2m. */
+export function formatWait(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h) return m ? `${h}h ${m}m` : `${h}h`;
+  if (m) return s ? `${m}m ${s}s` : `${m}m`;
+  return `${s}s`;
+}

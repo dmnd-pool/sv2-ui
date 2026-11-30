@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  /** Public Turnstile widget key */
+  readonly VITE_TURNSTILE_SITE_KEY?: string;
   /** JDC monitoring API URL (e.g., http://localhost:9091) */
   readonly VITE_JDC_URL?: string;
   /** Translator monitoring API URL (e.g., http://localhost:9092) */

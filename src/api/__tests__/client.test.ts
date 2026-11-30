@@ -134,7 +134,7 @@ test('a rejected referral code reported as a 500 keeps its own message and does 
   const client = createUser({ fetchImpl, backoffMs: 0 });
 
   await assert.rejects(
-    () => client.signup({ email: 'm@x.io', password: 'pw', firstName: 'Ada', lastName: 'Lovelace', referralCode: 'NOPE' }),
+    () => client.signup({ code: '12345678', email: 'm@x.io', password: 'pw', firstName: 'Ada', lastName: 'Lovelace', referralCode: 'NOPE' }),
     (e: unknown) =>
       e instanceof DmndApiError && e.code === 'other' && e.message === 'Invalid referral code',
   );
@@ -255,10 +255,11 @@ test('signup posts the full account body, defaulting company fields and referral
   const { fetchImpl, calls } = fakeFetch(() => new Response('', { status: 200 }));
   const client = createUser({ fetchImpl, backoffMs: 0 });
 
-  await client.signup({ email: 'm@x.io', password: 'longenough', firstName: 'Ada', lastName: 'Lovelace' });
+  await client.signup({ code: '12345678', email: 'm@x.io', password: 'longenough', firstName: 'Ada', lastName: 'Lovelace' });
 
   assert.ok(calls[0].url.endsWith('/api/users'));
   assert.deepEqual(JSON.parse(calls[0].init.body as string), {
+    code: '12345678',
     register: {
       email: 'm@x.io',
       password: 'longenough',
@@ -298,7 +299,7 @@ test('signup forwards company fields and referral when provided', async () => {
   const { fetchImpl, calls } = fakeFetch(() => new Response('', { status: 200 }));
   const client = createUser({ fetchImpl, backoffMs: 0 });
 
-  await client.signup({
+  await client.signup({ code: '12345678',
     email: 'm@x.io',
     password: 'longenough',
     firstName: 'Ada',
@@ -309,6 +310,7 @@ test('signup forwards company fields and referral when provided', async () => {
   });
 
   assert.deepEqual(JSON.parse(calls[0].init.body as string), {
+    code: '12345678',
     register: {
       email: 'm@x.io',
       password: 'longenough',
@@ -602,7 +604,7 @@ test('brokerSignup posts a flat body to /api/brokers and reads referenceCode', a
   );
   const client = createUser({ fetchImpl, backoffMs: 0 });
 
-  const result = await client.brokerSignup({
+  const result = await client.brokerSignup({ code: '12345678',
     email: 'b@x.io',
     password: 'longenough',
     firstName: 'Ada',
@@ -613,6 +615,7 @@ test('brokerSignup posts a flat body to /api/brokers and reads referenceCode', a
 
   assert.ok(calls[0].url.endsWith('/api/brokers'));
   assert.deepEqual(JSON.parse(calls[0].init.body as string), {
+    code: '12345678',
     email: 'b@x.io',
     password: 'longenough',
     firstName: 'Ada',
@@ -658,7 +661,7 @@ test('broker requests never send the miner X-Account-ID header', async () => {
   setDmndAccountId('42');
   try {
     await client.brokerLogin('b@x.io', 'pw');
-    await client.brokerSignup({
+    await client.brokerSignup({ code: '12345678',
       email: 'b@x.io',
       password: 'longenough',
       firstName: 'Ada',
@@ -923,3 +926,53 @@ test('an auth failure is an error even when its body names the missing projectio
     (e: unknown) => e instanceof DmndApiError && e.code === 'unauthorized',
   );
 });
+
+for (const broker of [false, true]) {
+  test(`registration code request sends only email, token and broker=${broker}`, async () => {
+    const { fetchImpl, calls } = fakeFetch(() => new Response('', { status: 202 }));
+    const client = createUser({ fetchImpl });
+    setDmndAccountId('unrelated-account');
+    try {
+      await client.requestRegisterCode('miner@example.com', 'fresh-human-token', broker);
+    } finally {
+      setDmndAccountId(null);
+    }
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/api/register_code'));
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.credentials, 'include');
+    assert.equal(new Headers(calls[0].init.headers).has('X-Account-ID'), false);
+    assert.deepEqual(JSON.parse(calls[0].init.body as string), {
+      email: 'miner@example.com', turnstileToken: 'fresh-human-token', broker,
+    });
+  });
+}
+
+test('registration rate limits retain Retry-After without replaying the human token', async () => {
+  const { fetchImpl, calls } = fakeFetch(() => new Response(JSON.stringify({ message: 'Too many requests' }), {
+    status: 429, headers: { 'Retry-After': '3480' },
+  }));
+  const client = createUser({ fetchImpl, maxAttempts: 3, backoffMs: 0 });
+  await assert.rejects(client.requestRegisterCode('miner@example.com', 'single-use-token'), error => {
+    assert.ok(error instanceof DmndApiError);
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfter, 3480);
+    assert.equal(error.message, 'Too many requests');
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
+for (const retryAfter of ['', 'invalid', '-10', 'Infinity']) {
+  test(`malformed registration retry delay ${JSON.stringify(retryAfter)} is ignored`, async () => {
+    const client = createUser({ fetchImpl: async () => new Response('{}', {
+      status: 429, headers: { 'Retry-After': retryAfter },
+    }) });
+    await assert.rejects(client.requestRegisterCode('miner@example.com', 'token'), error => {
+      assert.ok(error instanceof DmndApiError);
+      assert.equal(error.status, 429);
+      assert.equal(error.retryAfter, undefined);
+      return true;
+    });
+  });
+}

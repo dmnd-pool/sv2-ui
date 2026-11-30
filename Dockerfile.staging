@@ -1,4 +1,5 @@
 FROM node:20-alpine AS builder
+ARG VITE_TURNSTILE_SITE_KEY
 
 WORKDIR /app
 
