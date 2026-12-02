@@ -123,9 +123,13 @@ function parseSession(v: unknown): Session | null {
   };
 }
 
-/** localStorage where the browser has it; undefined under SSR and in tests. */
+/** localStorage where the browser has it; undefined under SSR, in tests, or when blocked. */
 export function persistentStorage(): Storage | undefined {
-  return typeof localStorage !== 'undefined' ? localStorage : undefined;
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -133,14 +137,19 @@ export function persistentStorage(): Storage | undefined {
  * nothing about whether that session is still valid -- only which address to offer.
  */
 export function readRememberedEmail(storage = persistentStorage()): string | null {
-  const raw = storage?.getItem(REMEMBER_EMAIL_KEY);
-  return raw && raw.trim() ? raw : null;
+  try {
+    const raw = storage?.getItem(REMEMBER_EMAIL_KEY);
+    return raw && raw.trim() ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
+// Pre-filling the email is a convenience, so a storage failure must not fail sign-in.
 export function writeRememberedEmail(email: string, storage = persistentStorage()): void {
-  storage?.setItem(REMEMBER_EMAIL_KEY, email);
+  try { storage?.setItem(REMEMBER_EMAIL_KEY, email); } catch { /* not remembered */ }
 }
 
 export function clearRememberedEmail(storage = persistentStorage()): void {
-  storage?.removeItem(REMEMBER_EMAIL_KEY);
+  try { storage?.removeItem(REMEMBER_EMAIL_KEY); } catch { /* nothing to clear */ }
 }
