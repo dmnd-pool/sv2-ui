@@ -8,9 +8,8 @@ import { AuthHeading } from '@/components/auth/AuthHeading';
 import { FieldLabel, IconInput } from '@/components/auth/AuthField';
 import { PasswordField } from '@/components/auth/PasswordField';
 import { AuthSubmit } from '@/components/auth/AuthSubmit';
-// Restore these imports with the Remember me control when the backend supports it.
-// import { AuthCheckbox } from '@/components/auth/AuthCheckbox';
-// import { InfoHint } from '@/components/ui/InfoHint';
+import { AuthCheckbox } from '@/components/auth/AuthCheckbox';
+import { InfoHint } from '@/components/ui/InfoHint';
 import { OtpField } from '@/components/ui/input-otp';
 import { authErrorMessage } from '@/components/auth/authError';
 import { useToast } from '@/components/ui/toast';
@@ -34,7 +33,9 @@ export function SignIn() {
   const toast = useToast();
   const [pendingTwoFactor, setPendingTwoFactor] = useState<MinerSignInValues | null>(null);
 
-  // A previous remembered email can still pre-fill the form without enabling persistence.
+  // A previous "Remember me" sign-in leaves its email behind, so the form offers it back
+  // and starts with the box ticked. It says nothing about that session still being
+  // valid -- only which address to pre-fill.
   const [rememberedEmail] = useState(readRememberedEmail);
 
   const {
@@ -44,7 +45,7 @@ export function SignIn() {
   } = useForm<MinerSignInValues>({
     resolver: zodResolver(minerSignInSchema),
     mode: 'onChange',
-    defaultValues: { email: rememberedEmail ?? '', password: '', remember: false },
+    defaultValues: { email: rememberedEmail ?? '', password: '', remember: rememberedEmail !== null },
   });
 
   // Already signed in (or just signed in): the redirect carries post-login nav,
@@ -65,7 +66,7 @@ export function SignIn() {
         company_name: account.company_name,
         company_primary_location: account.company_primary_location,
         kyb_status: account.kyb_status,
-        remember: false,
+        remember: values.remember,
       }),
     );
     navigate(readNextParam(search, '/home'), { replace: true });
@@ -73,7 +74,7 @@ export function SignIn() {
 
   const onSubmit = async (values: MinerSignInValues) => {
     try {
-      finishSignIn(await getUser().login(values.email, values.password), values);
+      finishSignIn(await getUser().login(values.email, values.password, undefined, values.remember), values);
     } catch (e) {
       if (isTwoFactorLoginRequiredError(e)) {
         // Keep credentials only in this mounted component long enough to finish
@@ -141,14 +142,11 @@ export function SignIn() {
             {...register('password')}
           />
           {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-          <div className="flex items-center justify-end gap-4 pt-2.5">
-            {/* TODO: Restore Remember me when the backend supports seven-day cookie
-                and database session lifetimes. Re-enable the form default and session flag too.
+          <div className="flex items-center justify-between gap-4 pt-2.5">
             <div className="flex items-center gap-1.5">
               <AuthCheckbox id="remember" label="Remember me" {...register('remember')} />
               <InfoHint size="sm" text="Keeps you signed in on this browser for 7 days." />
             </div>
-            */}
             <Link href="/forgot-password" className="text-xs text-link underline-offset-4 hover:underline">
               Forgot password?
             </Link>
@@ -193,6 +191,7 @@ function TwoFactorSignIn({ credentials, onBack, onSuccess }: TwoFactorSignInProp
         credentials.email,
         credentials.password,
         completedCode,
+        credentials.remember,
       );
       onSuccess(account, credentials);
     } catch (e) {

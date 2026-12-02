@@ -202,7 +202,16 @@ export function createAuthStore(options: AuthStoreOptions = {}): AuthStore {
       // one copy of the session exists, whichever slot it lands in.
       clearStoredSession();
       sessionSlot = session.remember && remembered ? remembered : storage;
-      writeSession(session, sessionSlot);
+      try {
+        writeSession(session, sessionSlot);
+      } catch (error) {
+        // localStorage can be full or blocked. Keep the sign-in for this tab
+        // rather than failing it.
+        if (sessionSlot === storage) throw error;
+        try { if (remembered) clearSession(remembered); } catch { /* nothing to clear */ }
+        sessionSlot = storage;
+        writeSession(session, sessionSlot);
+      }
       // A fresh sign-in always starts on the master account, clearing any stale view
       // scope from a previous session.
       writeViewingAccount(null);

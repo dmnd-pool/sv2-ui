@@ -154,6 +154,14 @@ test('the remembered email round-trips and is cleared on request', () => {
   assert.equal(readRememberedEmail(storage), null);
 });
 
+test('remembered-email helpers never throw when browser storage fails', () => {
+  const fail = () => { throw new Error('SecurityError'); };
+  const broken = { getItem: fail, setItem: fail, removeItem: fail } as unknown as Storage;
+  assert.equal(readRememberedEmail(broken), null);
+  assert.doesNotThrow(() => writeRememberedEmail('m@x.io', broken));
+  assert.doesNotThrow(() => clearRememberedEmail(broken));
+});
+
 test('a blank remembered email reads as nothing to pre-fill', () => {
   const storage = memoryStorage();
   storage.setItem(REMEMBER_EMAIL_KEY, '   ');
