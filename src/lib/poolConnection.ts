@@ -21,8 +21,13 @@ const POOL_URL_BY_ENV: Record<AppEnv, string> = {
   production: 'stratum+tcp://fpps-backup-s.dmnd.work:32772',
 };
 
-/** Shared by the home connect-workers card and the account setup connect step. */
 export const POOL_URL = POOL_URL_BY_ENV[APP_ENV];
+
+export const POOL_ENDPOINTS = [
+  { label: 'SV1 Pool URL', value: POOL_URL, hint: "Point your miner's pool / stratum URL here." },
+  { label: 'SV2 Mining', value: 'mining.dmnd.work:20000' },
+  { label: 'SV2 JD', value: 'mining.dmnd.work:20001' },
+];
 
 /** The miner username on DMND is free-form, so this is guidance, not a value. */
 export const POOL_USERNAME_HINT = 'Any value or leave empty';

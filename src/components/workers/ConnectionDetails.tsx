@@ -8,7 +8,7 @@ import type { DmndSession, Subaccount } from '@/api/types';
 import { subaccountName } from '@/lib/subaccountsTable';
 import { downloadTextFile } from '@/lib/utils';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
-import { POOL_URL, POOL_USERNAME_HINT } from '@/lib/poolConnection';
+import { POOL_ENDPOINTS, POOL_USERNAME_HINT } from '@/lib/poolConnection';
 import { CredentialRow } from '@/components/home/CredentialRow';
 
 /** The pool credentials a miner points hardware at, sourced from the account.
@@ -21,7 +21,9 @@ export function ConnectionDetails({ showTitle = false }: { showTitle?: boolean }
       {showTitle && !aggregated && accountName && <h3 className="text-base font-semibold text-heading">Connect workers to {accountName}</h3>}
       <ConnectionAccountControl />
       {account && <div key={account.id} className="divide-y divide-border">
-      <CredentialRow label="Pool URL" value={POOL_URL} hint="Point your miner's pool / stratum URL here." />
+      {POOL_ENDPOINTS.map(({ label, value, hint }) => (
+        <CredentialRow key={label} label={label} value={value} hint={hint} />
+      ))}
       <CredentialRow label="Username" value={POOL_USERNAME_HINT} copyable={false} />
       <CredentialRow label="PPLNS Password" value={account.pplnsPassword} secret />
       <CredentialRow label="FPPS Password" value={account.fppsPassword ?? 'Not available'} secret={!!account.fppsPassword} copyable={!!account.fppsPassword} />
@@ -90,7 +92,7 @@ export function connectionDetailsToText(accounts: ConnectionAccount[]): string {
   return [
     'DMND worker connection details',
     CONNECTION_SAFETY_WARNING,
-    `Pool URL: ${POOL_URL}`,
+    ...POOL_ENDPOINTS.map(({ label, value }) => `${label}: ${value}`),
     `Username: ${POOL_USERNAME_HINT}`,
     'Use the password for your chosen payout mode. Only use FPPS if authorised.',
     ...accounts.map((account) => [
