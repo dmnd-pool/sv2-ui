@@ -553,7 +553,7 @@ export function StackDiagram() {
         <StackBox name="ASICs" />
         <StackArrow label="SV1 (stratum+tcp)" port=":32767" />
         <StackBox name="DMND Client" />
-        <StackArrow label="SV2 + Job Declaration" port=":20000" />
+        <StackArrow label="SV2 Mining / JD" port=":20000 / :20001" />
         <StackBox name="DMND Pool" />
 
         <span className="col-start-3 flex justify-center">
@@ -576,7 +576,7 @@ export function StackDiagram() {
         <StackBox name="ASICs" />
         <StackArrow label="SV1 · :32767" vertical />
         <StackBox name="DMND Client" />
-        <StackArrow label="SV2 + Job Declaration · :20000" vertical />
+        <StackArrow label="SV2 Mining / JD · :20000 / :20001" vertical />
         <StackBox name="DMND Pool" />
         <span className="mt-4 text-[10px] uppercase leading-4 tracking-wider text-placeholder">
           templates into the client

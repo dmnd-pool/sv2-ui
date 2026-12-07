@@ -18,7 +18,7 @@ import { isAuthenticatorCodeError } from '@/api';
 import { getUser } from '@/api';
 import type { DmndSession } from '@/api/types';
 import { useBitcoinAddressValidation } from '@/hooks/useBitcoinAddressValidation';
-import { POOL_URL, POOL_USERNAME_HINT } from '@/lib/poolConnection';
+import { POOL_ENDPOINTS, POOL_USERNAME_HINT } from '@/lib/poolConnection';
 import { CredentialRow } from '@/components/home/CredentialRow';
 import { activeBitcoinAddress } from '@/hooks/useAccountData';
 
@@ -372,7 +372,9 @@ function ConnectWorkersStep({
 
       <div className="rounded-xl bg-muted px-4">
         <div className="divide-y divide-border">
-          <CredentialRow label="Pool URL" value={POOL_URL} hint="Point your miner's pool / stratum URL here." />
+          {POOL_ENDPOINTS.map(({ label, value, hint }) => (
+            <CredentialRow key={label} label={label} value={value} hint={hint} />
+          ))}
           <CredentialRow label="Username" value={POOL_USERNAME_HINT} copyable={false} />
           <CredentialRow label="PPLNS Password" value={token} secret />
           <CredentialRow label="FPPS Password" value={fppsToken} secret />

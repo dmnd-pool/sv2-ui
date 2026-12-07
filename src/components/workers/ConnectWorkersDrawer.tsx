@@ -9,16 +9,18 @@ import { LiCopy, LiCheckCircle, LiCloseCircle, LiShieldWarning, LiQuestionCircle
 import { overlayContainer } from '@/lib/utils';
 import { useConnectionAccount } from '@/components/workers/ConnectionDetails';
 import { ConnectionAccountControl } from './ConnectionDetails';
-import { POOL_URL, POOL_USERNAME_HINT } from '@/lib/poolConnection';
+import { POOL_ENDPOINTS, POOL_USERNAME_HINT } from '@/lib/poolConnection';
 
 /** A boxed value with a Copy button, as the drawer's steps show credentials. */
 function CopyField({
   value,
+  label,
   prefix,
   loading = false,
   onCopied,
 }: {
   value: string;
+  label?: string;
   prefix?: string;
   loading?: boolean;
   onCopied?: () => void;
@@ -53,7 +55,7 @@ function CopyField({
         type="button"
         onClick={copy}
         disabled={loading || !value}
-        aria-label={`Copy ${prefix ?? 'value'}`}
+        aria-label={`Copy ${label ?? prefix ?? 'value'}`}
         className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-border disabled:opacity-50"
       >
         {copied ? 'Copied' : 'Copy'}
@@ -137,9 +139,14 @@ export function ConnectWorkersDrawer({ onClose }: { onClose: () => void }) {
           <Step
             index={1}
             title="Configure your miner"
-            description="Open your miner's configuration page and enter the pool URL."
+            description="Use the endpoint that matches your mining setup."
           >
-            <CopyField value={POOL_URL} />
+            {POOL_ENDPOINTS.map(({ label, value }) => (
+              <div key={label} className="space-y-1">
+                <p className="text-xs text-body-alt">{label}</p>
+                <CopyField label={label} value={value} />
+              </div>
+            ))}
           </Step>
 
           <Step
