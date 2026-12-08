@@ -14,6 +14,7 @@ import { useAggregatedModeContext } from '@/hooks/AggregatedModeProvider';
 import { useAggregatedData } from '@/hooks/useAggregatedData';
 import type { AggregatedStats, DonutSlice } from '@/lib/aggregatedStats';
 import { ProductTour } from '@/components/home/ProductTour';
+import { PoolPublicKeyButton } from '@/components/home/PoolPublicKeyButton';
 import { useDashboardLayout } from '@/hooks/useDashboardLayout';
 import { visibleInOrder, type DashboardMode, type WidgetId } from '@/lib/dashboardLayout';
 import { cn } from '@/lib/utils';
@@ -258,7 +259,8 @@ export function DashboardHome() {
   return (
     <>
       <DashboardHomeView actions={
-        <div className="relative flex shrink-0 items-center gap-2">
+        <div className="relative flex shrink-0 flex-wrap items-center gap-2">
+          <PoolPublicKeyButton className={HEADER_BUTTON} />
           {!aggregated && (
             <button type="button" onClick={() => setTourOpen(true)} className={HEADER_BUTTON}>
               <LiRouting2 className="h-3.5 w-3.5" />
