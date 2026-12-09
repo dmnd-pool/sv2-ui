@@ -29,6 +29,17 @@ export const POOL_ENDPOINTS = [
   { label: 'SV2 JD', value: 'mining.dmnd.work:20001' },
 ];
 
+/**
+ * The pool's authority public key, which Stratum V2 software checks the pool against.
+ */
+const POOL_AUTH_PUB_KEY_BY_ENV: Record<AppEnv, string> = {
+  local: '9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72',
+  staging: '9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72',
+  production: '9c44K6QVizyPWb9xfeqhckFRosxWwB3EfytGa4CfTdD526qb2QV',
+};
+
+export const POOL_AUTH_PUB_KEY = POOL_AUTH_PUB_KEY_BY_ENV[APP_ENV];
+
 /** The miner username on DMND is free-form, so this is guidance, not a value. */
 export const POOL_USERNAME_HINT = 'Any value or leave empty';
 
