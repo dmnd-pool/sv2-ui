@@ -41,8 +41,20 @@ test('login posts email and password to log_user and returns the session', async
     email: 'm@x.io',
     password: 'pw',
     language: 'En',
+    remember_me: false,
   });
   assert.deepEqual(result, session);
+});
+
+test('login asks for a seven-day session when Remember me is ticked', async () => {
+  const session = { token: 'abc', id: '42', email: 'm@x.io', two_factor_secret: null, bitcoin_addresses: {} };
+  const { fetchImpl, calls } = fakeFetch(() => jsonResponse(session));
+  const client = createUser({ fetchImpl, backoffMs: 0 });
+
+  await client.login('m@x.io', 'pw', '123456', true);
+
+  assert.equal(JSON.parse(calls[0].init.body as string).remember_me, true);
+  assert.equal(JSON.parse(calls[0].init.body as string).totp_token, '123456');
 });
 
 test('login includes the authenticator code only when completing a 2FA challenge', async () => {
@@ -57,6 +69,7 @@ test('login includes the authenticator code only when completing a 2FA challenge
     password: 'pw',
     language: 'En',
     totp_token: '123456',
+    remember_me: false,
   });
 });
 

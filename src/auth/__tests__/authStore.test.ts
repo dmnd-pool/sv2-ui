@@ -239,6 +239,21 @@ test('remembering a sign-in stores it outside the tab, and not remembering keeps
   assert.equal(remembered.getItem('dmnd_session'), null);
 });
 
+test('a remembered sign-in falls back to the tab when browser storage refuses it', () => {
+  const tab = memoryStorage();
+  const full = memoryStorage();
+  full.setItem = () => { throw new Error('QuotaExceededError'); };
+
+  const store = createAuthStore({ tabId: 'A', storage: tab, persistentStorage: full, channel: null });
+  assert.doesNotThrow(() => store.signIn(minerSession({ remember: true })));
+  assert.equal(store.getSnapshot().session?.accountId !== undefined, true, 'still signed in');
+  assert.equal(tab.getItem('dmnd_session') !== null, true, 'kept for this tab');
+
+  // Profile refreshes keep writing to the slot that worked.
+  store.updateSessionProfile({ email: 'new@x.io', company_name: null, company_primary_location: null, kyb_status: 'Approved' });
+  assert.equal(JSON.parse(tab.getItem('dmnd_session') ?? '').email, 'new@x.io');
+});
+
 test('a remembered session is restored in a brand-new tab; an ordinary one is not', () => {
   const remembered = memoryStorage();
   const first = createAuthStore({

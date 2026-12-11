@@ -275,9 +275,10 @@ export interface DmndClient {
   /**
    * Signs in with email/password and, for an enrolled account, the current
    * authenticator code. Omitting `totpToken` lets the server signal that the
-   * second factor is required without issuing a session cookie.
+   * second factor is required without issuing a session cookie. `rememberMe`
+   * asks the server for a seven-day session instead of the 12-hour default.
    */
-  login(email: string, password: string, totpToken?: string, req?: RequestOptions): Promise<DmndSession>;
+  login(email: string, password: string, totpToken?: string, rememberMe?: boolean, req?: RequestOptions): Promise<DmndSession>;
   logout(req?: RequestOptions): Promise<void>;
   /** Validates the session cookie (used on app startup to restore a session). */
   checkAuth(req?: RequestOptions): Promise<DmndSession>;

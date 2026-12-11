@@ -389,7 +389,7 @@ export function createUser(options: DmndClientOptions = {}): DmndClient {
       };
       return request<void>({ method: 'POST', path: '/api/users', body, omitAccountId: true }, opts, req);
     },
-    login(email, password, totpToken, req) {
+    login(email, password, totpToken, rememberMe = false, req) {
       // The endpoint requires `language` (the dashboard hardcodes "En");
       // without it Rocket fails to deserialize the body and returns 422.
       return request<DmndSession>(
@@ -403,6 +403,7 @@ export function createUser(options: DmndClientOptions = {}): DmndClient {
             password,
             language: 'En',
             ...(totpToken ? { totp_token: totpToken } : {}),
+            remember_me: rememberMe,
           },
         },
         opts,
